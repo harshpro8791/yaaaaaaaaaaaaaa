@@ -1,0 +1,100 @@
+# COPY OF .github/workflows/android-apk.yml
+# GitHub only runs workflows inside .github/workflows/. If that folder did not
+# upload, create .github/workflows/android-apk.yml on GitHub and paste this file.
+
+name: Build Android APK
+
+# Builds the fully offline Android app (Next.js static export -> Capacitor -> APK).
+# Keep this as the ONLY file in .github/workflows/.
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    name: Offline APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 24 (required by Capacitor 9)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The runner already has the Android SDK. We only accept its licenses
+      # (offline, by writing the license files) so Gradle can download
+      # anything extra it needs.
+      - name: Accept Android SDK licenses
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n84831b9409646a918e30573bab4c9c91346d8abd\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$ANDROID_HOME/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$ANDROID_HOME/licenses/android-sdk-preview-license"
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties || true
+          ls "$ANDROID_HOME/licenses"
+
+      # Uses a Gradle installed by the runner, so the build works even if
+      # android/gradle/wrapper/gradle-wrapper.jar was not uploaded to GitHub.
+      - name: Set up Gradle 9.8.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.8.2"
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Build the offline web app (out/)
+        run: node scripts/build-apk.mjs
+
+      - name: Prepare the Android project
+        run: |
+          # The android/ folder is normally in the repo. If it was not
+          # uploaded, generate it - our customisations are re-applied below.
+          if [ ! -f android/app/build.gradle ]; then
+            rm -rf android
+            npx cap add android
+          fi
+          node scripts/android-native.mjs
+          npx cap sync android
+
+      - name: Build APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk habits.apk
+
+      - name: Upload APK (Actions -> this run -> Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: habits-apk
+          path: habits.apk
+          retention-days: 30
+
+      - name: Attach APK to a GitHub Release (only for tags like v1.0.0)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: habits.apk

@@ -1,0 +1,21 @@
+{
+	"appId": "app.habits.levelup",
+	"appName": "Habits",
+	"webDir": "out",
+	"backgroundColor": "#000000",
+	"android": {
+		"backgroundColor": "#000000",
+		"allowMixedContent": false
+	},
+	"plugins": {
+		"SystemBars": {
+			"insetsHandling": "native",
+			"initialViewportFitValueHint": "cover",
+			"style": "DARK"
+		},
+		"LocalNotifications": {
+			"smallIcon": "ic_stat_habits",
+			"iconColor": "#3d9bff"
+		}
+	}
+}
